@@ -1,0 +1,12 @@
+{
+  "name": "tg-mcp-oauth-proxy",
+  "version": "1.0.0",
+  "description": "Lightweight zero-dependency OAuth 2.0 proxy for Gemini Custom MCP connector",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
