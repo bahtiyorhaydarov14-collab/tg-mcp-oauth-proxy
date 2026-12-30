@@ -1,5 +1,5 @@
 /**
- * Харажатлар иловаси: Google Sheets томони.
+ * Харажатлар иловаси: Google Sheets томони. 2-версия.
  *
  * Бу код жадвалнинг ичида ишлайди (Extensions → Apps Script). Телефондаги илова
  * овоз ёки матн юборади, Gemini уни харажатга айлантиради, код эса жадвалга ёзади.
@@ -431,7 +431,7 @@ function understand_(input, book, history, key) {
   const parts = [{ text: prompt_(book, recent, history) }];
   if (input.audio) {
     parts.push({ inline_data: { mime_type: input.mime, data: input.audio } });
-    parts.push({ text: 'The audio above is the new message from the user. Reply with the JSON object only.' });
+    parts.push({ text: 'The audio above is the new message from the user. First write "heard" from the audio alone, then build "actions" from "heard". Reply with the JSON object only.' });
   } else {
     parts.push({ text: 'New message from the user:\n' + input.text + '\n\nReply with the JSON object only.' });
   }
@@ -480,6 +480,7 @@ function prompt_(book, recent, history) {
     return (t.role === 'me' ? 'User: ' : 'App: ') + String(t.text || '').replace(/\s+/g, ' ').slice(0, 400);
   });
 
+  // Мисолларда ўзбекча сумма ёзилмайди: Gemini уни овозда эшитгандек кўчириб юбориши мумкин.
   return [
     'You keep a personal expense book. The user speaks or writes Uzbek, often mixed with Russian. Turn the new message into changes to the book, or answer a question about it.',
     '',
@@ -490,15 +491,16 @@ function prompt_(book, recent, history) {
     'Return one JSON object: {"heard": string, "actions": [{"type": "add"|"edit"|"delete", "id": integer, "date": "YYYY-MM-DD", "category": string, "note": string, "amount": integer, "pay": string}], "reply": string}.',
     '',
     'Rules:',
-    '1. "heard": what the user said, word for word, in Uzbek Cyrillic, with numbers as digits. If the audio has no understandable speech, return "" with no actions and ask in "reply" to say it again.',
+    '1. "heard": do this first, from the message alone. Write what the user said, word for word, in Uzbek Cyrillic, with numbers as digits. Take each number only from the number words you hear, without adding or dropping a part. Never copy words or numbers from these rules, the rows or the earlier chat. If the audio has no understandable speech, return "" with no actions and ask in "reply" to say it again.',
     '2. One "add" for each separate purchase. For "add", id is 0.',
-    '3. Amounts: минг = 1000, миллион / млн / лимон = 1000000, ярим = half ("бир ярим миллион" = 1500000). A bare number below 1000 with no unit means thousands ("такси 25" = 25000).',
-    '4. Never guess an amount. If a purchase has no amount, do not add it; ask for the amount in "reply". When the next message gives it, combine it with the earlier chat and add it then.',
+    '3. Amounts: минг = 1000, миллион / млн / лимон = 1000000, ярим after a number adds half of the unit. A bare number below 1000 with no unit means thousands.',
+    '   Number words: бир 1, икки 2, уч 3, тўрт 4, беш 5, олти 6, етти 7, саккиз 8, тўққиз 9, ўн 10, йигирма 20, ўттиз 30, қирқ 40, эллик 50, олтмиш 60, етмиш 70, саксон 80, тўқсон 90, юз 100. Russian number words are also common.',
+    '4. Never guess an amount. If a purchase has no amount, or you could not hear its amount clearly, do not add it; ask for the amount in "reply". When the next message gives it, combine it with the earlier chat and add it then.',
     '5. If the money is in another currency, do not convert it. Ask how much it was in so\'m.',
     '6. Date is today unless the user says otherwise: кеча = yesterday, ўтган куни = two days ago, a weekday name = its most recent past date. Never a future date.',
     '7. "note": 1 to 4 words in Uzbek Cyrillic naming what was bought, first letter capital, without the amount.',
     '8. "pay": "Карта" when the user says карта, пластик, Click, Payme, Uzum or перевод; "Нақд" when they say нақд; otherwise "".',
-    '9. Use "edit" or "delete" only when the user clearly means a row that is already in the book, such as "йўқ, 45 минг эди" or "охиргисини ўчир". Put its number from the list in "id". For "edit", give every field as it should be after the change.',
+    '9. Use "edit" or "delete" only when the user clearly means a row that is already in the book, such as correcting the price they just gave or removing the last one. Put its number from the list in "id". For "edit", give every field as it should be after the change.',
     '10. Income such as salary is not an expense. Do not add it; say that monthly income is set on the Созлама page.',
     '11. For a question, answer only from the data below. If the data does not have the answer, say so.',
     '12. "reply": one or two short, plain sentences in Uzbek Cyrillic, no markdown. The app already shows the added rows, so do not repeat them.',

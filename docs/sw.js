@@ -20,6 +20,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.endsWith('/Code.gs')) return; // Йўриқномадан доим энг янги код нусхалансин.
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const saved = await cache.match(e.request, { ignoreSearch: true });

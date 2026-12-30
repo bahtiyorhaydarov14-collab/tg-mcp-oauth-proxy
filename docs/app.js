@@ -744,11 +744,13 @@
     $('#rec-send').disabled = true;
     try {
       const clip = await mineRec.finish();
+      if (rec !== mineRec || !clip) return; // Кутиш пайтида бекор қилинди.
       closeVoice();
       if (clip.seconds < 0.7) { toast('Жуда қисқа бўлди. Айтиб бўлгач юборинг.'); return; }
       if (clip.peak < 0.02) { toast('Овоз эшитилмади. Микрофонга яқинроқ гапиринг.'); return; }
       send({ data: clip.data, mime: clip.mime, seconds: clip.seconds });
     } catch (err) {
+      if (rec !== mineRec) return;
       closeVoice();
       mineRec.cancel();
       toast('Овозни ёзиб бўлмади. Яна бир марта уриниб кўринг.');

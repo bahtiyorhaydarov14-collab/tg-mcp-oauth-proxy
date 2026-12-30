@@ -3,6 +3,7 @@ window.Voice = (() => {
   'use strict';
   const RATE = 16000;
   const MAX_SECONDS = 60;
+  const TAIL_MS = 350; // Одам охирги сўзни айтиб тугатмай тугмани босади: унинг думи кесилмасин.
 
   const supported = () =>
     !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder &&
@@ -64,6 +65,8 @@ window.Voice = (() => {
 
     const finish = async () => {
       const length = seconds();
+      await new Promise((done) => setTimeout(done, TAIL_MS));
+      if (closed) return null;
       const stopped = new Promise((done) => { recorder.onstop = done; });
       recorder.stop();
       await stopped;
