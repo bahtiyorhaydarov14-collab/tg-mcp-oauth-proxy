@@ -238,6 +238,7 @@ input::placeholder { color: var(--soft); opacity: 1; }
 /* Ойналар */
 dialog { width: min(100%, 520px); max-width: none; max-height: 92%; margin: auto auto 0; padding: 20px 20px calc(env(safe-area-inset-bottom) + 20px); border: 0; border-radius: 28px 28px 0 0; background: var(--bg); color: var(--ink); overflow-y: auto; }
 dialog[open] { animation: rise .22s ease-out; }
+dialog:focus-visible { outline: none; }
 dialog::backdrop { background: rgb(6 20 14 / .45); }
 dialog header, dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 dialog header h2 { font-size: 20px; }

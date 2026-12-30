@@ -489,8 +489,18 @@
         latest && /^https:\/\/docs\.google\.com\//.test(latest.sheetUrl || '')
           ? h('li', {}, h('a', { href: latest.sheetUrl, target: '_blank', rel: 'noopener' }, icon('external'), 'Жадвални очиш')) : null,
         h('li', {}, h('button', { type: 'button', onclick: () => copy(makeLink(), 'Код нусхаланди. Уни бошқаларга юборманг.') }, icon('copy'), 'Улаш кодини нусхалаш')),
+        thread.length ? h('li', {}, h('button', { type: 'button', onclick: clearChat }, icon('trash'), 'Суҳбатни тозалаш')) : null,
         h('li', {}, h('button', { type: 'button', class: 'danger', onclick: disconnect }, icon('x'), 'Бу телефонни узиш')))));
     root.replaceChildren(...parts.filter(Boolean));
+  }
+
+  async function clearChat() {
+    if (!await ask('Суҳбатни тозалайми?', 'Фақат шу телефондаги ёзишма ўчади. Жадвалдаги харажатлар қолади.', 'Тозалаш')) return;
+    thread = thread.filter((m) => m.status === 'sending');
+    saveThread();
+    renderThread();
+    renderPages();
+    toast('Суҳбат тозаланди.');
   }
 
   async function disconnect() {
@@ -653,6 +663,7 @@
       m.undone = true;
     } catch (err) {
       toast(explain(err));
+      if (err.code === 'not_found') await refreshCard(m).catch(() => {});
     }
     delete m.undoing;
     saveThread();
@@ -660,9 +671,22 @@
     renderPages();
   }
 
+  const sameRow = (a, b) => ['date', 'category', 'note', 'amount', 'pay'].every((k) => a[k] === b[k]);
+
+  /** Карточкада фақат жадвалда бор ёзувлар қолади. */
+  async function refreshCard(m) {
+    const kept = [];
+    for (const r of m.results) {
+      const now = r.type === 'delete' ? r.row : await findRow(r.row);
+      if (now) kept.push({ ...r, row: now });
+    }
+    m.results = kept;
+    if (!kept.length) m.text = 'Бу ёзувлар жадвалдан олдинроқ ўчирилган экан.';
+  }
+
   /** Ёзув тузатилса ёки ўчирилса, суҳбатдаги карточка ҳам янгиланади. */
   function syncCards(old, now) {
-    const same = (r) => ['date', 'category', 'note', 'amount', 'pay'].every((k) => r[k] === old[k]);
+    const same = (r) => sameRow(r, old);
     for (const m of thread.slice().reverse()) {
       if (m.undone) continue;
       const hit = (m.results || []).find((r) => r.type !== 'delete' && same(r.row));
@@ -812,10 +836,33 @@
     if (!row) $('#ed-amount').focus();
   }
 
-  function busyEditor(on) {
+  function busyEditor(on, deleting) {
     $('#ed-save').disabled = on;
     $('#ed-delete').disabled = on;
-    $('#ed-save').textContent = on ? 'Сақланяпти' : 'Сақлаш';
+    $('#ed-save').textContent = on && !deleting ? 'Сақланяпти' : 'Сақлаш';
+    $('#ed-delete').textContent = on && deleting ? 'Ўчириляпти' : 'Ўчириш';
+  }
+
+  /** Карточкадаги ёзувнинг жадвалдаги ҳозирги ҳолати. Йўқ бўлса null. */
+  async function findRow(row) {
+    const { state } = await api({ a: 'state', month: row.date.slice(0, 7) });
+    return state.rows.find((r) => sameRow(r, row)) ||
+      state.rows.find((r) => r.n === row.n && ['date', 'category', 'note'].every((k) => r[k] === row[k])) || null;
+  }
+
+  /** Ёзув жадвалнинг ўзида ўзгарган ёки ўчирилган бўлса, карточкани жадвалга мослайди. */
+  async function catchUp(row, err) {
+    if (err.code !== 'not_found' || !row) { $('#ed-error').textContent = explain(err); return; }
+    try {
+      const now = await findRow(row);
+      $('#editor').close();
+      syncCards(row, now);
+      if (!now) { toast('Бу ёзув жадвалдан олдинроқ ўчирилган экан.'); return; }
+      openEditor(now);
+      $('#ed-error').textContent = 'Бу ёзув жадвалда ўзгарган экан, ҳозиргиси шу. Керак бўлса, қайта босинг.';
+    } catch (again) {
+      $('#ed-error').textContent = explain(again);
+    }
   }
 
   $('#ed-amount').addEventListener('input', (e) => {
@@ -843,7 +890,7 @@
       if (row) syncCards(row, data.results[0].row);
       toast(row ? 'Тузатилди.' : 'Жадвалга ёзилди.');
     } catch (err) {
-      $('#ed-error').textContent = explain(err);
+      await catchUp(row, err);
     }
     busyEditor(false);
     renderPages();
@@ -852,14 +899,14 @@
   $('#ed-delete').addEventListener('click', async () => {
     const row = editing;
     if (!await ask('Ёзувни ўчирайми?', (row.note || row.category) + ', ' + money(row.amount) + ' сўм. У жадвалдан ҳам ўчади.', 'Ўчириш')) return;
-    busyEditor(true);
+    busyEditor(true, true);
     try {
       await apply([{ type: 'delete', row }]);
       $('#editor').close();
       syncCards(row, null);
       toast('Ўчирилди.');
     } catch (err) {
-      $('#ed-error').textContent = explain(err);
+      await catchUp(row, err);
     }
     busyEditor(false);
     renderPages();
