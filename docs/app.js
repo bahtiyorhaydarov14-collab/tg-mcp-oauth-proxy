@@ -102,9 +102,18 @@
   let loadError = '';
   let settingsTouched = false;
   let thread = store.get('chat') || [];
-  const unsent = new Map();             // хато бўлган хабарлар: id → сўров
+  // Жавоби келмаган хабарлар: id → сўров. Саҳифа янгиланса ҳам йўқолмайди.
+  const unsent = new Map(store.get('unsent') || []);
+  const HOUR = 3600 * 1000;
 
-  thread.forEach((m) => { if (m.status === 'sending') { m.status = 'error'; m.error = 'Юборилмай қолди.'; } });
+  thread.forEach((m) => {
+    // Жадвал сўров рақамини 6 соат эслаб туради. Ундан кейин қайта юборилса, харажат икки марта ёзилиб қолиши мумкин.
+    if (Date.now() - (m.at || 0) > 5 * HOUR) unsent.delete(m.id);
+    if (m.status !== 'sending') return;
+    m.status = 'error';
+    m.error = 'Юборилмай қолди.';
+    m.resume = unsent.has(m.id);
+  });
 
   const today = () => (latest ? latest.today : localToday());
   const shownMonth = () => chosen || today().slice(0, 7);
@@ -128,6 +137,7 @@
     btoa(JSON.stringify(conn)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
   async function api(body) {
+    if (!conn) throw { code: 'auth' };
     const used = conn;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 100000);
@@ -260,6 +270,14 @@
       h('button', { type: 'button', class: 'plain', onclick: refresh }, 'Қайта уриниш'));
   }
 
+  const NEED_VERSION = 4;
+  function outdated() {
+    if (!latest || latest.version >= NEED_VERSION) return null;
+    return h('div', { class: 'notice bad' }, icon('alert'),
+      h('p', {}, 'Жадвалдаги код эски, овоз секин ишлайди ёки жавобсиз қолади. Уни компьютерда янгиланг.'),
+      h('a', { class: 'plain', href: 'setup.html#yangilash' }, 'Қандай янгиланади'));
+  }
+
   /* ---------- Ҳисоб ---------- */
 
   let picked = null; // графикда танланган кун
@@ -282,7 +300,7 @@
       h('dl', { class: 'facts' }, facts(s, rows, spent, current, now))
     );
 
-    const parts = [hero, problem()];
+    const parts = [hero, problem(), outdated()];
     if (s && !rows.length) parts.push(emptyHome(current));
     if (s && rows.length) parts.push(categoryList(s, rows, spent, current), recentList(rows, now));
     if (current && s && needsInstall()) parts.push(installHelp());
@@ -451,7 +469,7 @@
   function renderSettings() {
     if (settingsTouched) return;
     const root = $('#view-settings');
-    const parts = [h('h1', { class: 'bar-title' }, 'Созлама'), problem()];
+    const parts = [h('h1', { class: 'bar-title' }, 'Созлама'), problem(), outdated()];
     if (latest) {
       const next = { income: latest.income, limits: {} };
       const save = h('button', { type: 'submit', class: 'primary', disabled: true }, 'Сақлаш');
@@ -497,6 +515,8 @@
   async function clearChat() {
     if (!await ask('Суҳбатни тозалайми?', 'Фақат шу телефондаги ёзишма ўчади. Жадвалдаги харажатлар қолади.', 'Тозалаш')) return;
     thread = thread.filter((m) => m.status === 'sending');
+    [...unsent.keys()].forEach((id) => { if (!thread.some((m) => m.id === id)) unsent.delete(id); });
+    saveUnsent();
     saveThread();
     renderThread();
     renderPages();
@@ -506,7 +526,7 @@
   async function disconnect() {
     if (!await ask('Телефонни узайми?', 'Жадвалдаги ёзувлар ўчмайди. Бу телефонда қайта ишлатиш учун кодни яна киритасиз.', 'Узиш')) return;
     conn = null; latest = null; months = {}; thread = []; settingsTouched = false; chosen = null;
-    ['conn', 'state', 'chat', 'installHidden'].forEach((k) => store.set(k, null));
+    ['conn', 'state', 'chat', 'unsent', 'installHidden'].forEach((k) => store.set(k, null));
     history.replaceState(null, '', location.pathname);
     unsent.clear();
     go('connect');
@@ -552,6 +572,26 @@
 
   /* ---------- Суҳбат ---------- */
 
+  // iPhone хотираси чекланган: жуда узун овоз сақланмайди, фақат шу очиқ саҳифада туради.
+  const saveUnsent = () => {
+    const all = [...unsent].slice(-6);
+    store.set('unsent', all.length && JSON.stringify(all).length < 1200000 ? all : null);
+  };
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  /** Gemini банд бўлса ёки алоқа узилса, ўзи қайта сўрайди. Рақами бир хил, шунинг учун икки марта ёзилмайди. */
+  async function patient(body, onRetry) {
+    for (let n = 1; ; n += 1) {
+      try {
+        return await api(body);
+      } catch (err) {
+        if (n === 3 || !['network', 'busy', 'gemini_busy'].includes(err.code)) throw err;
+      }
+      onRetry();
+      await pause(2000 * n);
+    }
+  }
+
   const saveThread = () => { thread = thread.slice(-80); store.set('chat', thread); };
 
   const describe = (m) => (m.role === 'me' ? m.text : [m.text].concat((m.results || []).map((r) =>
@@ -568,16 +608,20 @@
         history: before.map((m) => ({ role: m.role, text: describe(m) }))
       };
       unsent.set(msg.id, body);
+      saveUnsent();
     }
     msg.status = 'sending';
     msg.error = '';
-    msg.slow = false;
-    const slow = setTimeout(() => { msg.slow = true; renderThread(); }, 12000);
+    msg.slow = '';
+    msg.at = msg.at || Date.now();
+    const slow = setTimeout(() => { msg.slow = 'Gemini секин жавоб беряпти, кутинг'; renderThread(); }, 12000);
     if (!retryOf) thread.push(msg);
+    saveThread();
     renderThread();
     try {
-      const data = await api(body);
+      const data = await patient(body, () => { msg.slow = 'Gemini банд экан, ўзим қайта уриняпман'; renderThread(); });
       unsent.delete(msg.id);
+      saveUnsent();
       msg.status = 'done';
       if (msg.voice) msg.text = data.heard || '';
       thread.push({
@@ -622,7 +666,7 @@
     return h('div', { class: 'msg me' + (sending ? ' sending' : '') },
       m.voice ? h('small', { class: 'voice' }, icon('mic'), clock(m.voice)) : null,
       m.text ? h('p', {}, m.text) : null,
-      sending ? h('p', { class: 'working' }, m.slow ? 'Gemini секин жавоб беряпти, кутинг' : m.voice ? 'Тингланяпти' : 'Ёзиляпти') : null,
+      sending ? h('p', { class: 'working' }, m.slow ? m.slow : m.voice ? 'Тингланяпти' : 'Ёзиляпти') : null,
       m.status === 'done' && !m.text ? h('p', {}, 'Сўз эшитилмади') : null,
       m.status === 'error' ? h('div', { class: 'failed' }, h('p', {}, m.error),
         unsent.has(m.id) || !m.voice
@@ -992,6 +1036,7 @@
     if (!conn) { go('connect'); return; }
     go('home');
     await refresh();
+    thread.filter((m) => m.resume).forEach((m) => { delete m.resume; send({ text: m.text }, m); });
   }
 
   // Илова очиқ турганда янги код ҳаволаси очилса, саҳифа ўзи янгиланмайди.

@@ -1,11 +1,12 @@
 /**
- * Харажатлар иловаси: Google Sheets томони. 3-версия.
+ * Харажатлар иловаси: Google Sheets томони. 4-версия.
  *
  * Бу код жадвалнинг ичида ишлайди (Extensions → Apps Script). Телефондаги илова
  * овоз ёки матн юборади, Gemini уни харажатга айлантиради, код эса жадвалга ёзади.
  * Калитлар шу скриптнинг ёпиқ хотирасида (Script Properties) туради, кодда эмас.
  */
 
+const VERSION = 4;
 const PAGE_URL = 'https://bahtiyorhaydarov14-collab.github.io/tg-mcp-oauth-proxy/';
 
 const EXPENSES_TAB = 'Харажатлар';
@@ -16,10 +17,12 @@ const CATEGORY_ROWS = 15;
 const FALLBACK_CATEGORY = 'Бошқа';
 const PAY_TYPES = ['Нақд', 'Карта'];
 
-// Биринчиси банд ёки ёпиқ бўлса, кейингиси ишлатилади.
-const MODELS = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-// Ҳар бирини кўпи билан шунча сония кутамиз: Google'нинг ўзи 6 дақиқагача кутади.
-const MODEL_SECONDS = [25, 20, 15];
+// Тартиб ҳақиқий ўлчовдан олинган: енгил моделлар ўзбекчани тўғри эшитади ва 2–10 сонияда жавоб беради,
+// каттароқлари эса бепул тарифда кўпинча банд. Охирги ишлагани кейинги сафар биринчи сўралади.
+const MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-flash-latest'];
+const MODEL_SECONDS = 14;
+// Safari бир дақиқача жавоб келмаса, алоқани узади: ундан олдин улгуриш керак.
+const TOTAL_SECONDS = 45;
 const GEMINI_ROOT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
 const MAX_AUDIO_CHARS = 8 * 1024 * 1024;
@@ -158,7 +161,7 @@ function connectDialog_(link) {
 /* ---------- Телефондан келган сўровлар ---------- */
 
 function doGet(e) {
-  if (e && e.parameter && e.parameter.ping) return ContentService.createTextOutput('harajatlar-ok');
+  if (e && e.parameter && e.parameter.ping) return ContentService.createTextOutput('harajatlar-ok ' + VERSION);
   return ContentService.createTextOutput(
     'Илова ишлаяпти. Энди жадвалга қайтиб, «Телефон иловаси» → «Телефонни улаш»ни босинг.'
   );
@@ -422,6 +425,7 @@ function state_(month) {
     months[m] = (months[m] || 0) + r.amount;
   });
   return {
+    version: VERSION,
     today: book.today,
     month: chosen,
     months: months,
@@ -462,9 +466,10 @@ function understand_(input, book, history, key) {
     if (a.type === 'delete') actions.push({ type: 'delete', target: target });
     if (a.type === 'edit') actions.push(Object.assign({ type: 'edit', target: target }, clean_(book, a, target)));
   });
+  const lost = missing_(raw).map(function (n) { return String(n).replace(/\B(?=(\d{3})+$)/g, ' '); });
   return {
     heard: String(raw.heard || '').slice(0, MAX_TEXT_CHARS),
-    reply: String(raw.reply || '').slice(0, 1000),
+    reply: lost.length ? 'Яна ' + lost.join(', ') + ' сўм эшитилди, лекин ёзилмади. Уни қайтадан айтинг.' : String(raw.reply || '').slice(0, 1000),
     actions: actions
   };
 }
@@ -501,11 +506,11 @@ function prompt_(book, recent, history) {
     'Categories (use exactly one of these names): ' + book.categories.join('; ') + '.',
     'Payment types: ' + PAY_TYPES.join('; ') + '.',
     '',
-    'Return one JSON object: {"heard": string, "actions": [{"type": "add"|"edit"|"delete", "id": integer, "date": "YYYY-MM-DD", "category": string, "note": string, "amount": integer, "pay": string}], "reply": string}.',
+    'Return one JSON object: {"heard": string, "amounts": [integer], "actions": [{"type": "add"|"edit"|"delete", "id": integer, "date": "YYYY-MM-DD", "category": string, "note": string, "amount": integer, "pay": string}], "reply": string}.',
     '',
     'Rules:',
-    '1. "heard": do this first, from the message alone. Write what the user said, word for word, in Uzbek Cyrillic, with numbers as digits. Take each number only from the number words you hear, without adding or dropping a part. Never copy words or numbers from these rules, the rows or the earlier chat. If the audio has no understandable speech, return "" with no actions and ask in "reply" to say it again.',
-    '2. One "add" for each separate purchase. For "add", id is 0.',
+    '1. "heard": do this first, from the message alone. Write what the user said, word for word, in Uzbek Cyrillic, with numbers as digits. Take each number only from the number words you hear, without adding or dropping a part. The user normally names what the money went on and then the amount, so when a word is unclear choose the reading that fits. Never copy words or numbers from these rules, the rows or the earlier chat. If the audio has no understandable speech, return "" with no actions and ask in "reply" to say it again.',
+    '2. One "add" for each separate purchase. For "add", id is 0. Users speak in short phrases: a thing, place or person said together with an amount of money is an expense, even without a verb. If its category is unclear, use ' + FALLBACK_CATEGORY + '. Before "actions", list in "amounts" every amount of money said in the message, in so\'m, in order, without totals of the others. No amount may be left without its action.',
     '3. Amounts: минг = 1000, миллион / млн / лимон = 1000000, ярим after a number adds half of the unit. A bare number below 1000 with no unit means thousands.',
     '   Number words: бир 1, икки 2, уч 3, тўрт 4, беш 5, олти 6, етти 7, саккиз 8, тўққиз 9, ўн 10, йигирма 20, ўттиз 30, қирқ 40, эллик 50, олтмиш 60, етмиш 70, саксон 80, тўқсон 90, юз 100. Russian number words are also common.',
     '4. Never guess an amount. If a purchase has no amount, or you could not hear its amount clearly, do not add it; ask for the amount in "reply". When the next message gives it, combine it with the earlier chat and add it then.',
@@ -535,6 +540,7 @@ function askGemini_(parts, book, key) {
     type: 'object',
     properties: {
       heard: { type: 'string' },
+      amounts: { type: 'array', items: { type: 'integer' } },
       actions: {
         type: 'array',
         items: {
@@ -553,7 +559,7 @@ function askGemini_(parts, book, key) {
       },
       reply: { type: 'string' }
     },
-    required: ['heard', 'actions', 'reply']
+    required: ['heard', 'amounts', 'actions', 'reply']
   };
   // Қатъий шакл қабул қилинмаса, оддий JSON сўралади: шакл промптда ҳам ёзилган.
   const configs = [
@@ -561,39 +567,81 @@ function askGemini_(parts, book, key) {
     { responseMimeType: 'application/json' }
   ];
 
-  let last = fail_('gemini_busy');
-  for (const [i, model] of MODELS.entries()) {
-    for (const config of configs) {
-      let status = 0;
-      let text = '';
-      try {
-        const res = UrlFetchApp.fetch(GEMINI_ROOT + model + ':generateContent', {
-          method: 'post',
-          contentType: 'application/json',
-          headers: { 'x-goog-api-key': key },
-          payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: config }),
-          muteHttpExceptions: true,
-          timeoutSeconds: MODEL_SECONDS[i]
-        });
-        status = res.getResponseCode();
-        text = res.getContentText();
-      } catch (err) {
-        last = fail_('gemini_busy', err.message);
+  const cache = CacheService.getScriptCache();
+  const good = cache.get('model');
+  const order = MODELS.slice().sort(function (a, b) { return (b === good) - (a === good); });
+  const started = Date.now();
+  const skip = {};
+  const codes = [];
+  const tries = [];
+  let partial = null;
+
+  for (let round = 0; round < 4; round += 1) {
+    if (order.every(function (m) { return skip[m]; }) || Date.now() - started > (TOTAL_SECONDS - 5) * 1000) break;
+    if (round) Utilities.sleep(1500);
+    for (const model of order) {
+      for (const config of configs) {
+        const left = Math.floor(TOTAL_SECONDS - (Date.now() - started) / 1000);
+        if (skip[model] || left < 3) break;
+        const before = Date.now();
+        const res = callGemini_(model, parts, config, key, Math.min(MODEL_SECONDS, left));
+        tries.push(model + ' ' + (res.status || 'кутилди') + ' ' + Math.round((Date.now() - before) / 1000) + 's');
+        const value = res.status === 200 ? readAnswer_(res.text) : null;
+        if (value) {
+          const lost = missing_(value).length;
+          // Айтилган суммалардан бири ёзилмай қолган: бошқа моделдан бир марта қайта сўраймиз.
+          if (lost && !partial) {
+            partial = value;
+            skip[model] = true;
+            break;
+          }
+          if (!lost) cache.put('model', model, 3600);
+          console.log(tries.join(', '));
+          return partial && lost >= missing_(partial).length ? partial : value;
+        }
+        const why = res.status === 200 ? '' : geminiError_(res.text);
+        if (res.status === 401 || res.status === 403 || /api key/i.test(why)) throw fail_('gemini_key', why);
+        codes.push(res.status === 429 ? 'gemini_limit' : res.status === 400 || res.status === 404 ? 'gemini' : 'gemini_busy');
+        if (res.status === 400 && config !== configs[configs.length - 1]) continue;
+        // 503 дарров келади ва кўпинча тез ўтиб кетади. Қолганида бу моделни қайта синаш фойдасиз.
+        if (res.status < 500) skip[model] = true;
         break;
       }
-      if (status === 200) {
-        const value = readAnswer_(text);
-        if (value) return value;
-        last = fail_('gemini_busy', 'жавоб ўқилмади');
-        break;
-      }
-      const why = geminiError_(text);
-      if (status === 401 || status === 403 || /api key/i.test(why)) throw fail_('gemini_key', why);
-      last = fail_(status === 429 ? 'gemini_limit' : status === 400 ? 'gemini' : 'gemini_busy', status + ': ' + why);
-      if (status !== 400) break;
     }
   }
-  throw last;
+  console.log(tries.join(', '));
+  if (partial) return partial;
+  const all = function (code) { return codes.every(function (c) { return c === code; }); };
+  throw fail_(all('gemini_limit') ? 'gemini_limit' : all('gemini') ? 'gemini' : 'gemini_busy', tries.join(', '));
+}
+
+/** Битта сўров. Вақтида жавоб келмаса, status 0. */
+function callGemini_(model, parts, config, key, seconds) {
+  try {
+    const res = UrlFetchApp.fetch(GEMINI_ROOT + model + ':generateContent', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': key },
+      payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: config }),
+      muteHttpExceptions: true,
+      timeoutSeconds: seconds
+    });
+    return { status: res.getResponseCode(), text: res.getContentText() };
+  } catch (err) {
+    return { status: 0, text: err.message };
+  }
+}
+
+/** Хабарда айтилган, лекин қўшилганлар орасида йўқ суммалар. */
+function missing_(value) {
+  const actions = Array.isArray(value.actions) ? value.actions : [];
+  if (!actions.length || actions.some(function (a) { return a.type !== 'add'; })) return [];
+  const added = actions.map(function (a) { return Number(a.amount); });
+  return (Array.isArray(value.amounts) ? value.amounts : []).map(Number).filter(function (n) {
+    const i = added.indexOf(n);
+    if (i >= 0) added.splice(i, 1);
+    return i < 0 && n > 0;
+  });
 }
 
 function readAnswer_(text) {

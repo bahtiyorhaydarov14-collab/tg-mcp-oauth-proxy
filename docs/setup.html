@@ -40,6 +40,20 @@ pre { max-height: 360px; overflow: auto; padding: 16px; border-radius: 14px; bac
   <p>Компьютерда бир марта қилинади. Кейин ҳаммаси iPhone’дан ишлайди. Қавс ичида Google тугмаларининг русчаси ёзилган.</p>
 </header>
 <main>
+  <section id="yangilash">
+    <h2>Кодни янгилаш</h2>
+    <p>Илова аввал уланган бўлса, фақат шу бўлим керак.</p>
+    <button type="button" class="copy" disabled>Янги кодни нусхалаш</button>
+    <ol>
+      <li>Жадвалда <b>Расширения → Apps Script</b> (Extensions → Apps Script) ни очинг.</li>
+      <li>Код устига босинг, <b>Ctrl + A</b>, кейин <b>Ctrl + V</b>, кейин <b>Ctrl + S</b>.</li>
+      <li>Ўнг юқорида <b>Начать развертывание → Управление развертываниями</b> (Deploy → Manage deployments).</li>
+      <li>Телефон уланган қаторни танлаб, <b>қалам</b> белгисини босинг.</li>
+      <li><b>Версия</b> рўйхатидан <b>Новая версия</b> (New version) ни танланг.</li>
+      <li>Пастдаги <b>Начать развертывание</b> (Deploy) ни босинг.</li>
+    </ol>
+    <p class="note">Ctrl + S нинг ўзи етмайди: 5 ва 6-қадамсиз телефон эски код билан ишлайверади. Манзил ўзгармайди, телефонни қайта улаш керак эмас.</p>
+  </section>
   <section>
     <h2>1. Gemini калитини олинг</h2>
     <ol>
@@ -50,7 +64,7 @@ pre { max-height: 360px; overflow: auto; padding: 16px; border-radius: 14px; bac
   </section>
   <section>
     <h2>2. Кодни жадвалга қўйинг</h2>
-    <button type="button" id="copy" disabled>Кодни нусхалаш</button>
+    <button type="button" class="copy" disabled>Кодни нусхалаш</button>
     <ol>
       <li>Харажатлар жадвалини очинг ва <b>Extensions → Apps Script</b> (Расширения → Apps Script) ни босинг.</li>
       <li>Очилган муҳаррирдаги бор ёзувни ўчириб, нусхаланган кодни қўйинг.</li>
@@ -83,23 +97,23 @@ pre { max-height: 360px; overflow: auto; padding: 16px; border-radius: 14px; bac
 </main>
 <script>
 {
-  const button = document.getElementById('copy');
+  const buttons = document.querySelectorAll('.copy');
   const box = document.getElementById('code');
   fetch('Code.gs', { cache: 'no-cache' })
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); })
     .then((code) => {
       box.textContent = code;
-      button.disabled = false;
-      button.onclick = async () => {
+      buttons.forEach((button) => { button.disabled = false; button.onclick = async () => {
         try {
           await navigator.clipboard.writeText(code);
           button.textContent = 'Нусхаланди';
         } catch (err) {
           document.querySelector('details').open = true;
           getSelection().selectAllChildren(box);
+          box.scrollIntoView({ block: 'center' });
           button.textContent = 'Ажратилган матнни нусхаланг (Ctrl+C)';
         }
-      };
+      }; });
     })
     .catch(() => { box.textContent = 'Код юкланмади. Саҳифани янгиланг.'; document.querySelector('details').open = true; });
 }
