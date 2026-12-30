@@ -24,7 +24,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const saved = await cache.match(e.request, { ignoreSearch: true });
-    const network = fetch(e.request).then((res) => {
+    // no-cache: браузер 10 дақиқа сақлайдиган нусхани эмас, сайтдаги охиргисини сўраймиз.
+    const network = fetch(e.request.url, { cache: 'no-cache' }).then((res) => {
       if (res.ok) cache.put(e.request, res.clone());
       return res;
     });
