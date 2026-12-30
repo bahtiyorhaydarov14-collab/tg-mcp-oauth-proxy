@@ -270,11 +270,14 @@
       h('button', { type: 'button', class: 'plain', onclick: refresh }, 'Қайта уриниш'));
   }
 
-  const NEED_VERSION = 4;
+  const VOICE_VERSION = 4;
+  const PHOTO_VERSION = 5;
   function outdated() {
-    if (!latest || latest.version >= NEED_VERSION) return null;
+    if (!latest || latest.version >= PHOTO_VERSION) return null;
     return h('div', { class: 'notice bad' }, icon('alert'),
-      h('p', {}, 'Жадвалдаги код эски, овоз секин ишлайди ёки жавобсиз қолади. Уни компьютерда янгиланг.'),
+      h('p', {}, latest.version >= VOICE_VERSION
+        ? 'Чекни расмга олиш учун жадвалдаги кодни компьютерда янгиланг.'
+        : 'Жадвалдаги код эски, овоз секин ишлайди ёки жавобсиз қолади. Уни компьютерда янгиланг.'),
       h('a', { class: 'plain', href: 'setup.html#yangilash' }, 'Қандай янгиланади'));
   }
 
@@ -572,10 +575,11 @@
 
   /* ---------- Суҳбат ---------- */
 
-  // iPhone хотираси чекланган: жуда узун овоз сақланмайди, фақат шу очиқ саҳифада туради.
+  // iPhone хотираси чекланган: сиғмаган овоз ва расм фақат шу очиқ саҳифада туради.
   const saveUnsent = () => {
     const all = [...unsent].slice(-6);
-    store.set('unsent', all.length && JSON.stringify(all).length < 1200000 ? all : null);
+    while (all.length && JSON.stringify(all).length > 2000000) all.shift();
+    store.set('unsent', all.length ? all : null);
   };
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -594,17 +598,17 @@
 
   const saveThread = () => { thread = thread.slice(-80); store.set('chat', thread); };
 
-  const describe = (m) => (m.role === 'me' ? m.text : [m.text].concat((m.results || []).map((r) =>
+  const describe = (m) => (m.role === 'me' ? (m.photo ? 'чек расми ' : '') + m.text : [m.text].concat((m.results || []).map((r) =>
     (m.undone ? 'бекор қилинди: ' : { add: 'қўшилди: ', edit: 'ўзгартирилди: ', delete: 'ўчирилди: ' }[r.type]) +
     [r.row.date, r.row.category, r.row.note, r.row.amount].join(' '))).filter(Boolean).join('. '));
 
   async function send(input, retryOf) {
-    const msg = retryOf || { id: uid(), role: 'me', text: input.text || '', voice: input.seconds || 0 };
+    const msg = retryOf || { id: uid(), role: 'me', text: input.text || '', voice: input.seconds || 0, photo: input.photo };
     let body = unsent.get(msg.id);
     if (!body) {
       const before = thread.filter((m) => m !== msg && m.status !== 'error').slice(-8);
       body = {
-        a: 'chat', rid: uid(), text: input.text, audio: input.data, mime: input.mime,
+        a: 'chat', rid: uid(), text: input.text, audio: input.data, image: input.image, mime: input.mime,
         history: before.map((m) => ({ role: m.role, text: describe(m) }))
       };
       unsent.set(msg.id, body);
@@ -638,13 +642,57 @@
     renderPages();
   }
 
+  /* ---------- Чек расми ---------- */
+
+  async function pickPhoto() {
+    if (latest && !(latest.version >= PHOTO_VERSION)) {
+      if (await ask('Жадвалдаги код эски', 'Чекни ўқиш учун уни компьютерда бир марта янгилаш керак.', 'Қандай янгиланади')) location.href = 'setup.html#yangilash';
+      return;
+    }
+    $('#photo').click();
+  }
+
+  /** Телефон расми 3–10 МБ. Матни ўқиладиган қилиб кичрайтирамиз, акс ҳолда юбориш узоқ чўзилади. */
+  function shrink(img, pixels, quality) {
+    const k = Math.min(1, Math.sqrt(pixels / (img.naturalWidth * img.naturalHeight)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * k));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  async function sendPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      let data = shrink(img, 2400000, 0.78);
+      if (data.length > 1300000) data = shrink(img, 2000000, 0.55);
+      const text = $('#say').value.trim();
+      $('#say').value = '';
+      go('chat');
+      send({ text, image: data.split(',')[1], mime: 'image/jpeg', photo: shrink(img, 40000, 0.6) });
+    } catch (err) {
+      toast('Расм очилмади. Бошқасини танланг.');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   function renderThread() {
     const root = $('#thread');
     const now = today();
     if (!thread.length) {
       root.replaceChildren(h('div', { class: 'empty' },
         h('h2', {}, 'Нимага қанча кетди?'),
-        h('p', {}, 'Микрофонни босиб айтинг. Бир нечта харажатни бирдан айтсангиз ҳам бўлади.'),
+        h('p', {}, 'Микрофонни босиб айтинг ёки чекни расмга олинг: илова ўқиб, ҳар бир харажатни ўз тоифасига ёзади.'),
+        h('button', { type: 'button', class: 'plain snap', onclick: pickPhoto }, icon('camera'), 'Чекни расмга олиш'),
         h('ul', { class: 'examples' },
           ['Нонга 5 минг, гўштга 90 минг, картадан', 'Кеча таксига 25 минг кетди', 'Охиргисини 30 мингга тўғрила', 'Бу ойда транспортга қанча кетди?']
             .map((t) => h('li', {}, h('button', { type: 'button', onclick: () => { $('#say').value = t; $('#say').focus(); } }, t))))));
@@ -665,11 +713,12 @@
     const sending = m.status === 'sending';
     return h('div', { class: 'msg me' + (sending ? ' sending' : '') },
       m.voice ? h('small', { class: 'voice' }, icon('mic'), clock(m.voice)) : null,
+      m.photo ? h('img', { class: 'photo', src: m.photo, alt: 'Чек расми' }) : null,
       m.text ? h('p', {}, m.text) : null,
-      sending ? h('p', { class: 'working' }, m.slow ? m.slow : m.voice ? 'Тингланяпти' : 'Ёзиляпти') : null,
-      m.status === 'done' && !m.text ? h('p', {}, 'Сўз эшитилмади') : null,
+      sending ? h('p', { class: 'working' }, m.slow ? m.slow : m.voice ? 'Тингланяпти' : m.photo ? 'Чек ўқиляпти' : 'Ёзиляпти') : null,
+      m.status === 'done' && !m.text && !m.photo ? h('p', {}, 'Сўз эшитилмади') : null,
       m.status === 'error' ? h('div', { class: 'failed' }, h('p', {}, m.error),
-        unsent.has(m.id) || !m.voice
+        unsent.has(m.id) || !(m.voice || m.photo)
           ? h('button', { type: 'button', class: 'plain', onclick: () => send({ text: m.text }, m) }, icon('refresh'), 'Қайта юбориш')
           : null) : null);
   }
@@ -743,6 +792,13 @@
     saveThread();
     renderThread();
   }
+
+  $('#snap').addEventListener('click', pickPhoto);
+  $('#photo').addEventListener('change', () => {
+    const file = $('#photo').files[0];
+    // Ўша расм қайта танланса ҳам ишласин.
+    if (file) sendPhoto(file).then(() => { $('#photo').value = ''; });
+  });
 
   $('#composer').addEventListener('submit', (e) => {
     e.preventDefault();

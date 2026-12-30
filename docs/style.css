@@ -185,6 +185,7 @@ form.block .primary:disabled { position: static; }
 .msg.me { align-self: flex-end; padding: 10px 15px; border-radius: 20px 20px 6px 20px; background: var(--hero); color: var(--hero-ink); }
 .msg .voice { display: inline-flex; align-items: center; gap: 5px; color: var(--hero-soft); font-variant-numeric: tabular-nums; }
 .msg .voice svg { width: 14px; height: 14px; }
+.msg .photo { display: block; max-width: 150px; max-height: 190px; margin: 2px 0 4px; border-radius: 12px; }
 .msg p { overflow-wrap: anywhere; }
 .working { color: var(--hero-soft); animation: breathe 1.4s ease-in-out infinite alternate; }
 @keyframes breathe { from { opacity: .45; } to { opacity: 1; } }
@@ -200,9 +201,11 @@ form.block .primary:disabled { position: static; }
 .card .delete .row { text-decoration: line-through; opacity: .65; }
 .card.undone .list { opacity: .5; text-decoration: line-through; }
 .card.undone .card-title { color: var(--soft); }
+.empty .snap { margin-top: 18px; }
 .examples { display: grid; gap: 8px; margin-top: 22px; }
 .examples button { width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); text-align: left; }
 #composer { display: flex; gap: 8px; padding: 8px 12px 28px; background: var(--bg); border-top: 1px solid var(--line); }
+#composer .quiet { background: var(--sunk); color: var(--ink); }
 #composer input { flex: 1; min-width: 0; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--sunk); }
 input::placeholder { color: var(--soft); opacity: 1; }
 
