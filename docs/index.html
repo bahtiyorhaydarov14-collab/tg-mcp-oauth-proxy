@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="uz-Cyrl">
+<head>
+<meta charset="utf-8">
+<title>Харажатлар</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Харажатни овоз билан айтинг, у Google Sheets жадвалига ёзилади.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Харажатлар">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#b8f5d0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preload" href="fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" data-view="home">
+
+  <main id="views">
+    <section class="view" id="view-home" aria-label="Ҳисоб"></section>
+    <section class="view" id="view-chat" aria-label="Суҳбат" hidden>
+      <h1 class="bar-title">Суҳбат</h1>
+      <div id="thread" role="log" aria-live="polite"></div>
+    </section>
+    <section class="view" id="view-history" aria-label="Тарих" hidden></section>
+    <section class="view" id="view-settings" aria-label="Созлама" hidden></section>
+    <section class="view" id="view-connect" aria-label="Улаш" hidden></section>
+  </main>
+
+  <form id="composer" hidden>
+    <label class="sr" for="say">Харажатни ёзинг</label>
+    <input id="say" type="text" autocomplete="off" enterkeyhint="send" maxlength="1000" placeholder="Ёки шу ерга ёзинг">
+    <button type="submit" class="round" aria-label="Юбориш" data-icon="up"></button>
+  </form>
+
+  <nav id="tabs" aria-label="Бўлимлар" hidden>
+    <button type="button" data-go="home"><i data-icon="chart"></i>Ҳисоб</button>
+    <button type="button" data-go="chat"><i data-icon="chat"></i>Суҳбат</button>
+    <button type="button" id="mic" aria-label="Овоз билан айтиш"><i data-icon="mic"></i></button>
+    <button type="button" data-go="history"><i data-icon="list"></i>Тарих</button>
+    <button type="button" data-go="settings"><i data-icon="settings"></i>Созлама</button>
+  </nav>
+
+  <div id="recorder" role="dialog" aria-modal="true" aria-labelledby="rec-title" hidden>
+    <p id="rec-title">Микрофон очиляпти</p>
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <p id="rec-time" role="timer">0:00</p>
+    <div class="rec-actions">
+      <button type="button" id="rec-cancel" class="plain">Бекор</button>
+      <button type="button" id="rec-send" class="send" aria-label="Тугатиш ва юбориш" data-icon="up" disabled></button>
+      <span id="rec-hint">Айтиб бўлгач, юборинг</span>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<dialog id="editor" aria-labelledby="ed-title">
+  <form method="dialog" id="ed-form" novalidate>
+    <header>
+      <h2 id="ed-title">Харажат</h2>
+      <button type="button" class="round ghost" id="ed-close" aria-label="Ёпиш" data-icon="x"></button>
+    </header>
+    <label class="amount">Сумма, сўм
+      <input id="ed-amount" inputmode="numeric" autocomplete="off" placeholder="0">
+    </label>
+    <label>Нимага
+      <input id="ed-note" type="text" autocomplete="off" maxlength="200" placeholder="Масалан, нон">
+    </label>
+    <div class="pair">
+      <label>Тоифа <select id="ed-category"></select></label>
+      <label>Сана <input id="ed-date" type="date"></label>
+    </div>
+    <fieldset>
+      <legend>Тўлов тури</legend>
+      <div class="segments" id="ed-pay"></div>
+    </fieldset>
+    <p class="error" id="ed-error" role="alert"></p>
+    <footer>
+      <button type="button" class="danger" id="ed-delete">Ўчириш</button>
+      <button type="submit" class="primary" id="ed-save">Сақлаш</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="cf-title">
+  <h2 id="cf-title"></h2>
+  <p id="cf-text"></p>
+  <footer>
+    <button type="button" class="plain" id="cf-no">Йўқ</button>
+    <button type="button" class="primary" id="cf-yes">Ҳа</button>
+  </footer>
+</dialog>
+
+<script src="icons.js"></script>
+<script src="audio.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
