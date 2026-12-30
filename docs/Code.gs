@@ -1,5 +1,5 @@
 /**
- * Харажатлар иловаси: Google Sheets томони. 2-версия.
+ * Харажатлар иловаси: Google Sheets томони. 3-версия.
  *
  * Бу код жадвалнинг ичида ишлайди (Extensions → Apps Script). Телефондаги илова
  * овоз ёки матн юборади, Gemini уни харажатга айлантиради, код эса жадвалга ёзади.
@@ -18,6 +18,8 @@ const PAY_TYPES = ['Нақд', 'Карта'];
 
 // Биринчиси банд ёки ёпиқ бўлса, кейингиси ишлатилади.
 const MODELS = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+// Ҳар бирини кўпи билан шунча сония кутамиз: Google'нинг ўзи 6 дақиқагача кутади.
+const MODEL_SECONDS = [25, 20, 15];
 const GEMINI_ROOT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
 const MAX_AUDIO_CHARS = 8 * 1024 * 1024;
@@ -186,12 +188,14 @@ function handle_(req) {
   const rid = /^[\w-]{8,64}$/.test(req.rid || '') ? 'rid:' + req.rid : '';
   if (!rid) throw fail_('bad_request', 'rid йўқ');
   const cache = CacheService.getScriptCache();
+  // Gemini'ни қулфсиз кутамиз: битта секин жавоб кейинги хабарларни тўхтатиб қўймасин.
+  const found = req.a === 'chat' && !cache.get(rid) ? listen_(req) : null;
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(60000)) throw fail_('busy');
+  if (!lock.tryLock(30000)) throw fail_('busy');
   try {
     let done = JSON.parse(cache.get(rid) || 'null');
     if (!done) {
-      done = work(req);
+      done = work(req, found);
       SpreadsheetApp.flush();
       try {
         cache.put(rid, JSON.stringify(done), 21600);
@@ -206,8 +210,8 @@ function handle_(req) {
   }
 }
 
-/** Овоз ёки матн: Gemini тушунади, биз ёзамиз. */
-function chat_(req) {
+/** Овоз ёки матнни Gemini тушунади. Бу ерда жадвалга ҳеч нарса ёзилмайди. */
+function listen_(req) {
   const input = {};
   if (req.audio) {
     if (String(req.audio).length > MAX_AUDIO_CHARS) throw fail_('too_long');
@@ -221,14 +225,23 @@ function chat_(req) {
   const key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
   if (!key) throw fail_('gemini_key', 'калит киритилмаган');
 
-  const book = book_();
   const history = (Array.isArray(req.history) ? req.history : []).slice(-8);
-  const found = understand_(input, book, history, key);
-  return {
-    heard: input.text || found.heard,
-    reply: found.reply,
-    results: perform_(book, found.actions)
-  };
+  const found = understand_(input, book_(), history, key);
+  found.heard = input.text || found.heard;
+  return found;
+}
+
+/** Тушунилган амалларни ёзади. Gemini ўйлагунча жадвал ўзгарган бўлиши мумкин, шунинг учун қаторлар қайта топилади. */
+function chat_(req, found) {
+  const book = book_();
+  const taken = {};
+  const actions = found.actions.map(function (a) {
+    if (a.type === 'add') return a;
+    const target = locate_(book, a.target, taken);
+    if (a.type === 'delete') taken[target.n] = true;
+    return Object.assign({}, a, { target: target });
+  });
+  return { heard: found.heard, reply: found.reply, results: perform_(book, actions) };
 }
 
 /** Қўлда қўшиш, тузатиш, ўчириш, бекор қилиш. */
@@ -498,7 +511,7 @@ function prompt_(book, recent, history) {
     '4. Never guess an amount. If a purchase has no amount, or you could not hear its amount clearly, do not add it; ask for the amount in "reply". When the next message gives it, combine it with the earlier chat and add it then.',
     '5. If the money is in another currency, do not convert it. Ask how much it was in so\'m.',
     '6. Date is today unless the user says otherwise: кеча = yesterday, ўтган куни = two days ago, a weekday name = its most recent past date. Never a future date.',
-    '7. "note": 1 to 4 words in Uzbek Cyrillic naming what was bought, first letter capital, without the amount.',
+    '7. "note": 1 to 4 words in Uzbek Cyrillic naming what was bought, first letter capital, without the amount. Use correct Uzbek spelling with the letters ў, қ, ғ, ҳ.',
     '8. "pay": "Карта" when the user says карта, пластик, Click, Payme, Uzum or перевод; "Нақд" when they say нақд; otherwise "".',
     '9. Use "edit" or "delete" only when the user clearly means a row that is already in the book, such as correcting the price they just gave or removing the last one. Put its number from the list in "id". For "edit", give every field as it should be after the change.',
     '10. Income such as salary is not an expense. Do not add it; say that monthly income is set on the Созлама page.',
@@ -549,7 +562,7 @@ function askGemini_(parts, book, key) {
   ];
 
   let last = fail_('gemini_busy');
-  for (const model of MODELS) {
+  for (const [i, model] of MODELS.entries()) {
     for (const config of configs) {
       let status = 0;
       let text = '';
@@ -559,7 +572,8 @@ function askGemini_(parts, book, key) {
           contentType: 'application/json',
           headers: { 'x-goog-api-key': key },
           payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: config }),
-          muteHttpExceptions: true
+          muteHttpExceptions: true,
+          timeoutSeconds: MODEL_SECONDS[i]
         });
         status = res.getResponseCode();
         text = res.getContentText();

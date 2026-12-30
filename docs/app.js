@@ -130,7 +130,7 @@
   async function api(body) {
     const used = conn;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 120000);
+    const timer = setTimeout(() => ctl.abort(), 100000);
     let data;
     try {
       const res = await fetch(used.u, {
@@ -561,6 +561,8 @@
     }
     msg.status = 'sending';
     msg.error = '';
+    msg.slow = false;
+    const slow = setTimeout(() => { msg.slow = true; renderThread(); }, 12000);
     if (!retryOf) thread.push(msg);
     renderThread();
     try {
@@ -576,6 +578,7 @@
       msg.status = 'error';
       msg.error = explain(err);
     }
+    clearTimeout(slow);
     saveThread();
     renderThread();
     renderPages();
@@ -609,7 +612,7 @@
     return h('div', { class: 'msg me' + (sending ? ' sending' : '') },
       m.voice ? h('small', { class: 'voice' }, icon('mic'), clock(m.voice)) : null,
       m.text ? h('p', {}, m.text) : null,
-      sending ? h('p', { class: 'working' }, m.voice ? 'Тингланяпти' : 'Ёзиляпти') : null,
+      sending ? h('p', { class: 'working' }, m.slow ? 'Gemini секин жавоб беряпти, кутинг' : m.voice ? 'Тингланяпти' : 'Ёзиляпти') : null,
       m.status === 'done' && !m.text ? h('p', {}, 'Сўз эшитилмади') : null,
       m.status === 'error' ? h('div', { class: 'failed' }, h('p', {}, m.error),
         unsent.has(m.id) || !m.voice
