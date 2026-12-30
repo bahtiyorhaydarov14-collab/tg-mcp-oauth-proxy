@@ -207,7 +207,8 @@ form.block .primary:disabled { position: static; }
 input::placeholder { color: var(--soft); opacity: 1; }
 
 /* Пастки қатор */
-#tabs { display: grid; grid-template-columns: 1fr 1fr 84px 1fr 1fr; align-items: center; padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px); background: var(--bg); border-top: 1px solid var(--line); }
+/* Safari’да айланадиган қисм алоҳида қатлам: z-index бўлмаса, микрофон устига чиқиб қолади. */
+#tabs { position: relative; z-index: 3; display: grid; grid-template-columns: 1fr 1fr 84px 1fr 1fr; align-items: center; padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px); background: var(--bg); border-top: 1px solid var(--line); }
 #composer:not([hidden]) + #tabs { border-top: 0; }
 #tabs [data-go] { display: grid; justify-items: center; gap: 3px; min-height: 50px; align-content: center; font-size: 12px; font-weight: 500; color: var(--soft); border-radius: 12px; }
 #tabs [data-go][aria-current] { color: var(--brand); font-weight: 650; }

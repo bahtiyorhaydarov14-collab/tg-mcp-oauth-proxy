@@ -942,6 +942,12 @@
     await refresh();
   }
 
+  // Илова очиқ турганда янги код ҳаволаси очилса, саҳифа ўзи янгиланмайди.
+  window.addEventListener('hashchange', () => {
+    const next = readCode(location.hash);
+    if (next && (!conn || next.u !== conn.u || next.k !== conn.k)) location.reload();
+  });
+
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   start();
 })();
