@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Харажатлар</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Харажатни овоз билан айтинг, у Google Sheets жадвалига ёзилади.">
+<meta name="description" content="Харажат ва даромадни овоз билан айтинг, у Google Sheets жадвалига ёзилади.">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -37,7 +37,7 @@
   <form id="composer" hidden>
     <input id="photo" type="file" accept="image/*" hidden>
     <button type="button" id="snap" class="round quiet" aria-label="Чекни расмга олиш" data-icon="camera"></button>
-    <label class="sr" for="say">Харажатни ёзинг</label>
+    <label class="sr" for="say">Харажат ёки даромадни ёзинг</label>
     <input id="say" type="text" autocomplete="off" enterkeyhint="send" maxlength="1000" placeholder="Ёки шу ерга ёзинг">
     <button type="submit" class="round" aria-label="Юбориш" data-icon="up"></button>
   </form>
@@ -73,11 +73,11 @@
     <label class="amount">Сумма, сўм
       <input id="ed-amount" inputmode="numeric" autocomplete="off" placeholder="0">
     </label>
-    <label>Нимага
+    <label><span id="ed-what">Нимага</span>
       <input id="ed-note" type="text" autocomplete="off" maxlength="200" placeholder="Масалан, нон">
     </label>
     <div class="pair">
-      <label>Тоифа <select id="ed-category"></select></label>
+      <label><span id="ed-from">Тоифа</span> <select id="ed-category"></select></label>
       <label>Сана <input id="ed-date" type="date"></label>
     </div>
     <fieldset>

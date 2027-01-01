@@ -68,7 +68,7 @@
     'Алоқа ва интернет': 'wifi', 'Соғлиқ': 'health', 'Кийим-кечак': 'shirt', 'Таълим': 'study',
     'Кўнгилочар': 'fun', 'Оила ва совғалар': 'gift', 'Қарз ва кредит': 'bank'
   };
-  const categoryIcon = (name) => h('span', { class: 'cat' }, icon(CATEGORY_ICONS[name] || 'other'));
+  const categoryIcon = (name, kind) => h('span', { class: 'cat' }, icon(kind === 'income' ? 'income' : CATEGORY_ICONS[name] || 'other'));
 
   const ERRORS = {
     offline: 'Интернет йўқ. Алоқа тиклангач, қайта юборинг.',
@@ -97,6 +97,7 @@
   let months = latest ? { [latest.month]: latest } : {};
   let chosen = null;                    // null: жорий ой
   let filter = null;                    // Тарихдаги тоифа
+  let side = 'expense';                 // Тарихда нима кўринади: expense ёки income
   let view = 'home';
   let loading = false;
   let loadError = '';
@@ -250,13 +251,13 @@
     );
   }
 
-  function expense(row, sub) {
+  function entry(row, sub) {
     return h('button', { type: 'button', class: 'row', onclick: () => openEditor(row) },
-      categoryIcon(row.category),
+      categoryIcon(row.category, row.kind),
       h('span', { class: 'what' },
         h('b', {}, row.note || row.category || 'Изоҳсиз'),
         h('small', {}, sub.filter(Boolean).join(' · '))),
-      h('span', { class: 'sum' }, money(row.amount))
+      h('span', { class: row.kind === 'income' ? 'sum in' : 'sum' }, (row.kind === 'income' ? '+' : '') + money(row.amount))
     );
   }
 
@@ -270,15 +271,19 @@
       h('button', { type: 'button', class: 'plain', onclick: refresh }, 'Қайта уриниш'));
   }
 
-  const VOICE_VERSION = 4;
-  const PHOTO_VERSION = 5;
+  const INCOME_VERSION = 6;
+  const old = () => latest && !(latest.version >= INCOME_VERSION);
   function outdated() {
-    if (!latest || latest.version >= PHOTO_VERSION) return null;
+    if (!old()) return null;
     return h('div', { class: 'notice bad' }, icon('alert'),
-      h('p', {}, latest.version >= VOICE_VERSION
-        ? 'Чекни расмга олиш учун жадвалдаги кодни компьютерда янгиланг.'
-        : 'Жадвалдаги код эски, овоз секин ишлайди ёки жавобсиз қолади. Уни компьютерда янгиланг.'),
+      h('p', {}, 'Даромад ёзиш учун жадвалдаги кодни компьютерда янгиланг.'),
       h('a', { class: 'plain', href: 'setup.html#yangilash' }, 'Қандай янгиланади'));
+  }
+
+  function openHistory(kind, category = null) {
+    side = kind;
+    filter = category;
+    go('history');
   }
 
   /* ---------- Ҳисоб ---------- */
@@ -303,7 +308,7 @@
       h('dl', { class: 'facts' }, facts(s, rows, spent, current, now))
     );
 
-    const parts = [hero, problem(), outdated()];
+    const parts = [hero, current && latest ? quickActions() : null, problem(), outdated()];
     if (s && !rows.length) parts.push(emptyHome(current));
     if (s && rows.length) parts.push(categoryList(s, rows, spent, current), recentList(rows, now));
     if (current && s && needsInstall()) parts.push(installHelp());
@@ -311,19 +316,27 @@
     root.classList.toggle('dim', loading && !s);
   }
 
+  function quickActions() {
+    const action = (name, text, run) => h('button', { type: 'button', onclick: run }, icon(name), text);
+    return h('div', { class: 'quick' },
+      action('camera', 'Чек расми', () => $('#photo').click()),
+      action('plus', 'Харажат ёзиш', () => openEditor(null, 'expense')),
+      action('income', 'Даромад ёзиш', () => openEditor(null, 'income')));
+  }
+
   function facts(s, rows, spent, current, now) {
-    const pair = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
     if (!s) return [];
-    if (!current) {
-      const days = new Date(Date.UTC(Number(s.month.slice(0, 4)), Number(s.month.slice(5)), 0)).getUTCDate();
-      return [pair('Кунига ўртача', money(spent / days)), pair('Ёзувлар', String(rows.length))];
-    }
-    const left = s.income - spent;
+    const pair = (name, value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
+    const link = (text, run) => h('button', { type: 'button', class: 'link', onclick: run }, text);
+    const income = total(s.incomes || []);
+    const left = income - spent;
+    const days = current ? Number(now.slice(8)) : new Date(Date.UTC(Number(s.month.slice(0, 4)), Number(s.month.slice(5)), 0)).getUTCDate();
     return [
-      pair('Бугун', money(total(rows.filter((r) => r.date === now)))),
-      s.income
-        ? pair(left < 0 ? 'Даромаддан ошди' : 'Даромаддан қолди', money(left))
-        : pair('Ойлик даромад', h('button', { type: 'button', class: 'link', onclick: () => go('settings') }, 'Киритиш'))
+      income ? pair('Даромад', link(money(income), () => openHistory('income')))
+        : current ? pair('Даромад', link('Киритиш', () => openEditor(null, 'income'))) : null,
+      income ? pair(left < 0 ? 'Даромаддан ошди' : 'Даромаддан қолди', money(left)) : null,
+      current ? pair('Бугун сарфланди', money(total(rows.filter((r) => r.date === now)))) : pair('Ёзувлар', String(rows.length)),
+      pair('Кунига ўртача', money(spent / days))
     ];
   }
 
@@ -384,7 +397,7 @@
         fill.style.width = share + '%';
         return h('li', {}, h('button', {
           type: 'button', class: 'row tall',
-          onclick: () => { filter = name; go('history'); }
+          onclick: () => openHistory('expense', name)
         },
         categoryIcon(name),
         h('span', { class: 'what' },
@@ -401,9 +414,9 @@
   function recentList(rows, now) {
     return h('section', { class: 'block' },
       h('div', { class: 'head' }, h('h2', {}, 'Охиргилари'),
-        h('button', { type: 'button', class: 'link', onclick: () => { filter = null; go('history'); } }, 'Ҳаммаси')),
+        h('button', { type: 'button', class: 'link', onclick: () => openHistory('expense') }, 'Ҳаммаси')),
       h('ul', { class: 'list' }, rows.slice().sort(byNewest).slice(0, 4).map((r) =>
-        h('li', {}, expense(r, [dayName(r.date, now), r.pay])))));
+        h('li', {}, entry(r, [dayName(r.date, now), r.pay])))));
   }
 
   function emptyHome(current) {
@@ -436,7 +449,7 @@
     const root = $('#view-history');
     const s = shown();
     const now = today();
-    const rows = (s ? s.rows : []).filter((r) => filter === null || r.category === filter).sort(byNewest);
+    const rows = (s ? (side === 'income' ? s.incomes || [] : s.rows) : []).filter((r) => filter === null || r.category === filter).sort(byNewest);
     const groups = new Map();
     rows.forEach((r) => { if (!groups.has(r.date)) groups.set(r.date, []); groups.get(r.date).push(r); });
 
@@ -447,13 +460,19 @@
             ? h('p', { class: 'sumup' }, rows.length ? [h('b', {}, money(total(rows)) + ' сўм'), h('small', {}, rows.length + ' та ёзув')] : '')
             : h('button', { type: 'button', class: 'chip', onclick: () => { filter = null; renderHistory(); } },
               filter || 'Тоифаси йўқ', h('b', {}, money(total(rows))), icon('x'), h('span', { class: 'sr' }, 'Фильтрни олиб ташлаш')),
-          h('button', { type: 'button', class: 'plain', onclick: () => openEditor(null) }, icon('plus'), 'Қўлда қўшиш'))),
+          h('button', { type: 'button', class: 'plain', onclick: () => openEditor(null, side) }, icon('plus'), 'Қўлда қўшиш')),
+        h('div', { class: 'segments', role: 'group', 'aria-label': 'Нима кўринсин' }, [['expense', 'Харажат'], ['income', 'Даромад']].map(([kind, name]) => h('label', {},
+          h('input', {
+            type: 'radio', name: 'side', value: kind, checked: side === kind,
+            onchange: () => { side = kind; filter = null; renderHistory(); $('#view-history [name=side]:checked').focus({ preventScroll: true }); }
+          }),
+          h('span', {}, name))))),
       problem(),
       s && s.undated ? h('div', { class: 'notice' }, icon('alert'), h('p', {}, 'Жадвалда ' + s.undated + ' та ёзувнинг санаси йўқ, улар ҳисобга кирмади.')) : null
     ];
     groups.forEach((list, day) => parts.push(h('section', { class: 'block daygroup' },
       h('div', { class: 'head' }, h('h2', {}, dayName(day, now)), h('span', { class: 'quiet' }, money(total(list)))),
-      h('ul', { class: 'list' }, list.map((r) => h('li', {}, expense(r, [r.note ? r.category : '', r.pay])))))));
+      h('ul', { class: 'list' }, list.map((r) => h('li', {}, entry(r, [r.note ? r.category : '', r.pay])))))));
     if (s && !rows.length) parts.push(h('section', { class: 'empty' }, h('h2', {}, 'Ёзув йўқ')));
     root.replaceChildren(...parts.filter(Boolean));
   }
@@ -474,7 +493,7 @@
     const root = $('#view-settings');
     const parts = [h('h1', { class: 'bar-title' }, 'Созлама'), problem(), outdated()];
     if (latest) {
-      const next = { income: latest.income, limits: {} };
+      const limits = {};
       const save = h('button', { type: 'submit', class: 'primary', disabled: true }, 'Сақлаш');
       const touch = () => { settingsTouched = true; save.disabled = false; };
       const field = (name, value, set) => {
@@ -487,7 +506,7 @@
           save.disabled = true;
           save.textContent = 'Сақланяпти';
           try {
-            await api({ a: 'settings', rid: uid(), income: next.income, limits: next.limits });
+            await api({ a: 'settings', rid: uid(), limits });
             settingsTouched = false;
             toast('Сақланди.');
             renderPages();
@@ -498,10 +517,8 @@
           }
         }
       },
-      h('h2', {}, 'Ойлик даромад, сўм'),
-      field('Даромад', latest.income, (n) => { next.income = n; }),
       h('h2', {}, 'Тоифалар учун ойлик лимит, сўм'),
-      latest.categories.map((c) => field(c.name, c.limit, (n) => { next.limits[c.name] = n; })),
+      latest.categories.map((c) => field(c.name, c.limit, (n) => { limits[c.name] = n; })),
       save));
     }
     parts.push(h('section', { class: 'block' },
@@ -516,7 +533,7 @@
   }
 
   async function clearChat() {
-    if (!await ask('Суҳбатни тозалайми?', 'Фақат шу телефондаги ёзишма ўчади. Жадвалдаги харажатлар қолади.', 'Тозалаш')) return;
+    if (!await ask('Суҳбатни тозалайми?', 'Фақат шу телефондаги ёзишма ўчади. Жадвалдаги ёзувлар қолади.', 'Тозалаш')) return;
     thread = thread.filter((m) => m.status === 'sending');
     [...unsent.keys()].forEach((id) => { if (!thread.some((m) => m.id === id)) unsent.delete(id); });
     saveUnsent();
@@ -600,7 +617,7 @@
 
   const describe = (m) => (m.role === 'me' ? (m.photo ? 'чек расми ' : '') + m.text : [m.text].concat((m.results || []).map((r) =>
     (m.undone ? 'бекор қилинди: ' : { add: 'қўшилди: ', edit: 'ўзгартирилди: ', delete: 'ўчирилди: ' }[r.type]) +
-    [r.row.date, r.row.category, r.row.note, r.row.amount].join(' '))).filter(Boolean).join('. '));
+    [r.row.kind === 'income' ? 'даромад' : 'харажат', r.row.date, r.row.category, r.row.note, r.row.amount].join(' '))).filter(Boolean).join('. '));
 
   async function send(input, retryOf) {
     const msg = retryOf || { id: uid(), role: 'me', text: input.text || '', voice: input.seconds || 0, photo: input.photo };
@@ -644,14 +661,6 @@
 
   /* ---------- Чек расми ---------- */
 
-  async function pickPhoto() {
-    if (latest && !(latest.version >= PHOTO_VERSION)) {
-      if (await ask('Жадвалдаги код эски', 'Чекни ўқиш учун уни компьютерда бир марта янгилаш керак.', 'Қандай янгиланади')) location.href = 'setup.html#yangilash';
-      return;
-    }
-    $('#photo').click();
-  }
-
   /** Телефон расми 3–10 МБ. Матни ўқиладиган қилиб кичрайтирамиз, акс ҳолда юбориш узоқ чўзилади. */
   function shrink(img, pixels, quality) {
     const k = Math.min(1, Math.sqrt(pixels / (img.naturalWidth * img.naturalHeight)));
@@ -690,11 +699,11 @@
     const now = today();
     if (!thread.length) {
       root.replaceChildren(h('div', { class: 'empty' },
-        h('h2', {}, 'Нимага қанча кетди?'),
-        h('p', {}, 'Микрофонни босиб айтинг ёки чекни расмга олинг: илова ўқиб, ҳар бир харажатни ўз тоифасига ёзади.'),
-        h('button', { type: 'button', class: 'plain snap', onclick: pickPhoto }, icon('camera'), 'Чекни расмга олиш'),
+        h('h2', {}, 'Қанча кетди, қанча тушди?'),
+        h('p', {}, 'Микрофонни босиб айтинг ёки чекни расмга олинг: илова ҳар бир харажат ва даромадни ўз жойига ёзади.'),
+        h('button', { type: 'button', class: 'plain snap', onclick: () => $('#photo').click() }, icon('camera'), 'Чекни расмга олиш'),
         h('ul', { class: 'examples' },
-          ['Нонга 5 минг, гўштга 90 минг, картадан', 'Кеча таксига 25 минг кетди', 'Охиргисини 30 мингга тўғрила', 'Бу ойда транспортга қанча кетди?']
+          ['Нонга 5 минг, гўштга 90 минг, картадан', 'Ойлик тушди, 8 миллион', 'Охиргисини 30 мингга тўғрила', 'Бу ойда транспортга қанча кетди?']
             .map((t) => h('li', {}, h('button', { type: 'button', onclick: () => { $('#say').value = t; $('#say').focus(); } }, t))))));
       return;
     }
@@ -732,9 +741,9 @@
       results.length ? h('div', { class: 'card' + (m.undone ? ' undone' : '') },
         h('p', { class: 'card-title' }, icon(m.undone ? 'undo' : kinds[0] === 'delete' ? 'trash' : 'check'),
           m.undone ? 'Бекор қилинди' : kinds.length === 1 ? DONE[kinds[0]] : 'Жадвал янгиланди',
-          results.length > 1 && kinds.length === 1 ? h('span', {}, money(total(results.map((r) => r.row))) + ' сўм') : null),
+          results.length > 1 && kinds.length === 1 && results.every((r) => r.row.kind === results[0].row.kind) ? h('span', {}, money(total(results.map((r) => r.row))) + ' сўм') : null),
         h('ul', { class: 'list' }, results.map((r) => {
-          const row = expense(r.row, [r.row.category, dayName(r.row.date, now), r.row.pay]);
+          const row = entry(r.row, [r.row.category, dayName(r.row.date, now), r.row.pay]);
           row.disabled = !!m.undone || r.type === 'delete';
           return h('li', { class: r.type }, row);
         })),
@@ -764,7 +773,8 @@
     renderPages();
   }
 
-  const sameRow = (a, b) => ['date', 'category', 'note', 'amount', 'pay'].every((k) => a[k] === b[k]);
+  const sameKind = (a, b) => (a.kind || 'expense') === (b.kind || 'expense');
+  const sameRow = (a, b) => sameKind(a, b) && ['date', 'category', 'note', 'amount', 'pay'].every((k) => a[k] === b[k]);
 
   /** Карточкада фақат жадвалда бор ёзувлар қолади. */
   async function refreshCard(m) {
@@ -793,7 +803,7 @@
     renderThread();
   }
 
-  $('#snap').addEventListener('click', pickPhoto);
+  $('#snap').addEventListener('click', () => $('#photo').click());
   $('#photo').addEventListener('change', () => {
     const file = $('#photo').files[0];
     // Ўша расм қайта танланса ҳам ишласин.
@@ -910,16 +920,26 @@
   $('#rec-send').addEventListener('click', stopVoice);
   $('#rec-cancel').addEventListener('click', cancelVoice);
 
-  /* ---------- Харажатни қўлда ёзиш ва тузатиш ---------- */
+  /* ---------- Қўлда ёзиш ва тузатиш ---------- */
 
   let editing = null;
+  let editKind = 'expense';
 
-  function openEditor(row) {
+  async function openEditor(row, kind = row.kind || 'expense') {
     if (!latest) return;
+    const income = kind === 'income';
+    if (income && old()) {
+      if (await ask('Жадвалдаги код эски', 'Даромад ёзиш учун уни компьютерда бир марта янгилаш керак.', 'Қандай янгиланади')) location.href = 'setup.html#yangilash';
+      return;
+    }
     editing = row;
-    const names = latest.categories.map((c) => c.name);
+    editKind = kind;
+    const names = income ? latest.sources.slice() : latest.categories.map((c) => c.name);
     if (row && row.category && !names.includes(row.category)) names.unshift(row.category);
-    $('#ed-title').textContent = row ? 'Харажатни тузатиш' : 'Янги харажат';
+    $('#ed-title').textContent = income ? (row ? 'Даромадни тузатиш' : 'Янги даромад') : row ? 'Харажатни тузатиш' : 'Янги харажат';
+    $('#ed-what').textContent = income ? 'Изоҳ' : 'Нимага';
+    $('#ed-note').placeholder = income ? 'Масалан, январь ойлиги' : 'Масалан, нон';
+    $('#ed-from').textContent = income ? 'Қаердан' : 'Тоифа';
     $('#ed-amount').value = row ? money(row.amount) : '';
     $('#ed-note').value = row ? row.note : '';
     $('#ed-category').replaceChildren(...names.map((n) => h('option', { value: n }, n)));
@@ -946,8 +966,9 @@
   /** Карточкадаги ёзувнинг жадвалдаги ҳозирги ҳолати. Йўқ бўлса null. */
   async function findRow(row) {
     const { state } = await api({ a: 'state', month: row.date.slice(0, 7) });
-    return state.rows.find((r) => sameRow(r, row)) ||
-      state.rows.find((r) => r.n === row.n && ['date', 'category', 'note'].every((k) => r[k] === row[k])) || null;
+    const rows = state.rows.concat(state.incomes || []);
+    return rows.find((r) => sameRow(r, row)) ||
+      rows.find((r) => r.n === row.n && sameKind(r, row) && ['date', 'category', 'note'].every((k) => r[k] === row[k])) || null;
   }
 
   /** Ёзув жадвалнинг ўзида ўзгарган ёки ўчирилган бўлса, карточкани жадвалга мослайди. */
@@ -975,6 +996,7 @@
     e.preventDefault();
     const pay = $('#ed-pay input:checked');
     const to = {
+      kind: editKind,
       amount: digits($('#ed-amount').value),
       note: $('#ed-note').value.trim(),
       category: $('#ed-category').value,
@@ -1047,8 +1069,7 @@
   }
 
   document.querySelectorAll('#tabs [data-go]').forEach((b) => b.addEventListener('click', () => {
-    if (b.dataset.go === 'history') filter = null;
-    go(b.dataset.go);
+    if (b.dataset.go === 'history') openHistory('expense'); else go(b.dataset.go);
   }));
   document.querySelectorAll('[data-icon]').forEach((el) => el.append(icon(el.dataset.icon)));
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintStatusBar);
